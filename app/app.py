@@ -99,6 +99,25 @@ with tab_l:
 
 # ------------------------------------------------------------------ exceptions
 with tab_q:
+    st.markdown(section("AI triage", "advisory only: groups open exceptions and suggests the follow-up. A human still approves every replay"), unsafe_allow_html=True)
+    tri = q(f"""SELECT feed, rule_name, fields, open_records, replayable_proposals, action_class, suggestion, rationale, source
+                FROM {S}.de45_ai_fix_suggestions WHERE run_id = (SELECT run_id FROM {S}.de45_ai_fix_suggestions ORDER BY created_at DESC LIMIT 1)
+                ORDER BY cast(open_records AS int) DESC, feed, rule_name""")
+    if len(tri):
+        kind = {"REQUEST_CORRECTION_FROM_PRODUCER": "warn", "REVIEW_REPLAY_PROPOSAL": "ok", "CLOSE_AS_DUPLICATE": "", "INVESTIGATE_CONFLICT": "err"}
+        n_ai = int((tri.source == "AI_GROUNDED").sum())
+        rows = "".join(
+            f"""<div class="lrow"><div class="lname">{esc(r.rule_name)}<small>{esc(r.feed)} &middot; {esc(r.fields)}</small></div>
+<div><div style="font-size:13px;font-weight:600">{esc(r.suggestion)}</div><div class="bn">{esc(r.rationale)}</div></div>
+<div><b>{n(r.open_records)}</b> open<div style="margin-top:6px">{chip(r.action_class.replace('_', ' ').lower(), kind.get(r.action_class, ''))}
+{chip('AI' if r.source == 'AI_GROUNDED' else 'rule-based', 'ok' if r.source == 'AI_GROUNDED' else 'warn')}</div></div></div>"""
+            for r in tri.head(6).itertuples())
+        st.markdown(f'<div class="ledger">{rows}</div><div class="bn" style="margin-top:8px">Showing the 6 largest of <b>{len(tri)}</b> groups &middot; '
+                    f'<b>{n_ai}</b> written by the model (numbers checked against the evidence), the rest rule-based.</div>', unsafe_allow_html=True)
+        with st.expander(f"All {len(tri)} groups"):
+            st.dataframe(tri.drop(columns=["rationale"]), use_container_width=True, hide_index=True)
+    else:
+        st.info("No AI triage has been generated yet. It runs as the last task of the daily job.")
     c1, c2, c3 = st.columns([1, 1, 1])
     feed = c1.selectbox("Feed", ["All", "FEED-A", "FEED-B"])
     status = c2.selectbox("Quarantine status", ["OPEN", "RESOLVED", "All"])

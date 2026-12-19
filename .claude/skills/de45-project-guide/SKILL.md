@@ -23,15 +23,15 @@ scores anomalies and writes an AI incident note. Humans approve safe replays.
 
 ## Files
 `config/contracts.yaml` (contract) - `src/pipeline_generator.py` (config -> SQL) - `src/data_generator.py` (synthetic data, B004 fault batch + labels) -
-`src/audit_logger.py` (run log, failure classes, retry) - `src/anomaly_scorer.py` - `src/ai_reporter.py` - `src/replay.py` - `src/pipeline_ops.py` (SDK) -
-`notebooks/00..06` - `tests/validation_checks.py` (T1-T9) - `dashboard/` (Lakeview) - `app/` (Streamlit ops console) - `docs/`.
+`src/audit_logger.py` (run log, failure classes, retry) - `src/anomaly_scorer.py` - `src/ai_reporter.py` - `src/ai_triage.py` - `src/replay.py` - `src/pipeline_ops.py` (SDK) -
+`notebooks/00..06` (+ `04b_ai_fix_triage`) - `tests/validation_checks.py` (T1-T10) - `dashboard/` (Lakeview) - `app/` (Streamlit ops console) - `docs/`.
 
 ## Design decisions an agent must respect
 1. Quarantine is manual (no native SDP quarantine). Silver and quarantine are filters over the same `*_checked` view so bronze = silver + quarantine.
 2. `ON VIOLATION FAIL UPDATE` is reserved for "wrong feed" (no recognisable column and not a corrupt record). Malformed lines are quarantined (`_corrupt_record`).
 3. Replay is a UNION branch in Silver (materialized views cannot be MERGE targets); only APPROVED + contract-valid + single-violation records qualify.
 4. Pipeline setting `pipelines.numUpdateRetryAttempts=0`: a contract breach is a source-data failure and must not be retried.
-5. AI: grounded numbers only, hard cap 8 calls, fallback to rule-based text; model rejects `temperature`; keep outputs short.
+5. AI: grounded numbers only, hard cap 16 calls (shared by `ai_reporter` incident notes and `ai_triage` fix suggestions; triage is advisory and never writes quarantine/approvals/Silver), fallback to rule-based text; model rejects `temperature`; keep outputs short.
 6. ML is a small-sample demo: a naive max|z| baseline matches the Isolation Forest on the planted outlier - never claim otherwise.
 
 ## Known limits

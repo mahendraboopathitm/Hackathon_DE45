@@ -99,7 +99,7 @@ pages = [
 HEAD = {
  "health": ["# ⚡ GridGuard · Contract Control Room", "**Pipeline & data-quality health** — every source row has exactly one fate: *published*, *quarantined* or *replayed*. A batch is sealed only if it balances, stays within its volume band and arrives on time."],
  "affected": ["# ⚡ GridGuard · Affected records & business impact", "What the contracts rejected, why, and what it means for consumers. Revenue at risk uses an **assumed** tariff (0.15 USD/kWh) and counts only in-range rejected readings."],
- "ai": ["# ⚡ GridGuard · Anomalies & AI incident", "Isolation Forest risk per region-day (small-sample demonstration) and the AI incident note — grounded in platform evidence, capped at 8 model calls."]}
+ "ai": ["# ⚡ GridGuard · Anomalies & AI incident", "Isolation Forest risk per region-day (small-sample demonstration) and the AI incident note — grounded in platform evidence, capped model calls (see ai_call_hard_cap)."]}
 for pg in pages:
     shift = 7 if pg["name"] == "health" else 0
     for it in pg["layout"]:

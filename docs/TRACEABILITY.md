@@ -1,7 +1,7 @@
 # Requirements traceability (DE-045)
 
 Every phrase of the problem statement -> the artifact that delivers it -> the test that proves it.
-Tests T1-T9 live in `tests/validation_checks.py` and write PASS/FAIL + evidence to `de45_test_results`.
+Tests T1-T10 live in `tests/validation_checks.py` and write PASS/FAIL + evidence to `de45_test_results`.
 
 | # | Problem-statement requirement | Artifact | Proof |
 |---|---|---|---|
@@ -17,7 +17,8 @@ Tests T1-T9 live in `tests/validation_checks.py` and write PASS/FAIL + evidence 
 | 5 | BI view: health, DQ, affected records, business impact | Lakeview dashboard "DE-045 Data Contract Operations" (3 pages) | Dashboard rendered with live data |
 | 6 | Lightweight app / ops interface to inspect an exception and approve a safe action | `app/app.py` (Streamlit ops console) + `notebooks/06_quarantine_replay` + `de45_quarantine_approvals` | Phase 8 verification; T7 |
 | 7 | Structured logs and run status | `de45_pipeline_runs`, `de45_alerts`, `de45_expectation_metrics`, SDP event log | T8, T9 |
-| 8 | AI incident explanation | `src/ai_reporter.py`, notebook 04, `de45_incidents` (evidence stored with the answer) | T6 (0 ungrounded numbers, 8/8 calls) |
+| 8 | AI incident explanation | `src/ai_reporter.py`, notebook 04, `de45_incidents` (evidence stored with the answer) | T6 (0 ungrounded numbers, calls within the cap) |
+| 8b | AI fix triage for open exceptions (advisory) | `src/ai_triage.py`, notebook 04b, `de45_ai_fix_suggestions`, app Exception Queue panel | T10 |
 | 9 | Distinguish transient technical vs source-data vs downstream dependency | `src/audit_logger.py` classes; run log `failure_class` | T9 (forced failure = DOWNSTREAM_DEPENDENCY; AI outage = DOWNSTREAM_DEPENDENCY; contract breach = SOURCE_DATA) |
 | 10 | Retries | `audit_logger.retry` (transient only); platform auto-retry disabled for contract breaches | Lessons in README |
 | 11 | Idempotency | Auto Loader checkpoints; deterministic `bronze_row_id`; declarative MVs | T2 (re-trigger: identical counts, 0 duplicates) |

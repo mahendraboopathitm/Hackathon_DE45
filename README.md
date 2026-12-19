@@ -43,9 +43,9 @@ safe replays, scores anomalies, and explains incidents from evidence. **Syntheti
                       +---------------------------+------------------------------------+
                                                   |
    Lakeflow Job de45_daily_job  (a failed task stops the chain; every task logged to de45_pipeline_runs)
-   02_run_pipeline_update -> 02b_violations_logger -> 03_ml_anomaly_scoring -> 04_ai_incident_report
-        (SDK start+wait)       (alerts, event-log      (IsolationForest        (ai_query, grounded,
-                                expectation metrics)    + honest evaluation)    capped at 8 calls)
+   02_run_pipeline_update -> 02b_violations_logger -> 03_ml_anomaly_scoring -> 04_ai_incident_report -> 04b_ai_fix_triage
+        (SDK start+wait)       (alerts, event-log      (IsolationForest        (ai_query, grounded,     (ai_query, advisory fix
+                                expectation metrics)    + honest evaluation)    shared call cap)          per rule group)
                                                   |
    Human in the loop:  06_quarantine_replay -> de45_quarantine_approvals (PENDING -> APPROVED/REJECTED)
                        next pipeline update replays ONLY approved + contract-valid records into Silver
@@ -63,7 +63,7 @@ safe replays, scores anomalies, and explains incidents from evidence. **Syntheti
 | Window functions in streaming tables | Not allowed on non-time windows | Bronze stays raw; `bronze_row_id`, file-level windows and global de-dup are computed in the batch MV. |
 | Fail loudly | `ON VIOLATION FAIL UPDATE` | Used only for "wrong feed" (record has no recognisable contract column). **Auto-retry must be off** (`pipelines.numUpdateRetryAttempts=0`) - see Lessons. |
 
-ML scoring and the AI incident are notebook tasks because they are not declarative.
+ML scoring, the AI incident note and the AI fix triage are notebook tasks because they are not declarative.
 
 ## 2. The contract (`config/contracts.yaml`)
 
@@ -83,7 +83,7 @@ uniqueness (in-batch and against published data: `published_duplicate` vs `publi
 4. Run the job (loads B001-B003, scores anomalies, writes the first incident).
 5. Demo faults: `notebooks/05_fault_injection` (writes B004) then run the job again.
 6. Review and replay: `notebooks/06_quarantine_replay` (`seed_demo_approvals=yes`, `apply=yes` for the safe-test mode).
-7. Audit: `tests/validation_checks` (T1-T9). Forced-failure proof: run the job with parameter `force_fail_task=02b_violations_logger`.
+7. Audit: `tests/validation_checks` (T1-T10). Forced-failure proof: run the job with parameter `force_fail_task=02b_violations_logger`.
 
 ## 4. Verified results (real output from this workspace)
 
@@ -93,11 +93,11 @@ uniqueness (in-batch and against published data: `published_duplicate` vs `publi
 | 2 Bronze | 1,785 meter + 180 outage rows; second update wrote 0 rows (counts and `_ingested_at` unchanged) |
 | 3 Contract engine | clean batches: 0 violations / 0 quarantine; B004: 42 injected fault types, **42/42 detected with exact counts** |
 | 4 Gold + ML | Gold shows the EAST outlier and `INCOMPLETE_SOURCE` on the fault day; outlier ranks #1 (risk 0.584 vs 0.538), stable across 7 seeds |
-| 5 AI | grounded incident for B004 from `system.ai.claude-haiku-5-5`, 0 ungrounded numbers, **8 of 8 calls used** |
+| 5 AI | (a) grounded incident for B004 from `system.ai.claude-haiku-5-5`, 0 ungrounded numbers; (b) AI fix triage: the 21 open rule groups each got a model-written, checked suggestion (`de45_ai_fix_suggestions`), advisory only. **12 of 16 calls used** (cap raised from 8 with owner approval) |
 | 6 Orchestration | job run: 4 tasks SUCCESS in order, timings in `de45_pipeline_runs` |
 | 7 Faults | B004: meter 569 = 494 + 75, outage 53 = 25 + 28; Silver 0 invalid rows / 0 duplicates; retry changed nothing |
 | 8 Replay | 3 approved records reached Silver as `REPLAYED`; 1 pending did not; 103 quarantine rows kept (3 RESOLVED) |
-| 9 Audit | **T1-T9: 9/9 PASS** (`de45_test_results`) |
+| 9 Audit | **T1-T10: 10/10 PASS** (`de45_test_results`); T10 = AI fix triage: 21/21 model-written, 0 ungrounded, advisory only |
 
 ## 5. Hidden enterprise cases covered
 
@@ -108,6 +108,7 @@ uniqueness (in-batch and against published data: `published_duplicate` vs `publi
 * **Failure classification**: TRANSIENT_TECHNICAL / SOURCE_DATA / DOWNSTREAM_DEPENDENCY / UNCLASSIFIED in the run log; retries only for transient errors.
 * **Safe replay**: only approved, contract-valid fixes; actor and time recorded; nothing hard-deleted; Bronze immutable.
 * **AI guardrails**: evidence from tables only, numbers must appear in the evidence, call cap enforced from a log table, rule-based fallback when the model is unavailable.
+* **AI never decides**: fix triage is advisory. Its action list is closed, it cannot suggest a replay for a group with no replayable proposal (checked in code), and `src/ai_triage.py` writes only `de45_ai_fix_suggestions` (T10 asserts this). Replay still needs a human approval and a contract-valid value.
 
 ## 6. Deviations from the written plan (and why)
 
@@ -124,6 +125,7 @@ uniqueness (in-batch and against published data: `published_duplicate` vs `publi
 * A failed update was **auto-retried forever** by the platform (`RETRY_ON_FAILURE`). A source-data breach cannot be fixed by retrying, so retries are disabled for this pipeline.
 * The model rejects `temperature`; replies were truncated at 700 / 1500 tokens and wrapped in code fences. Three of the eight AI calls went on diagnosing this. The parser now tolerates fences, limits the answer length and logs the reply tail.
 * Expectation metrics in the event log are per update; sum only the latest update per dataset.
+* AI triage, first run: the replayable-proposal count was summed once per rule key instead of once per group (read 20, truth 1) and counted already-approved rows. Fixed to count PENDING proposals once per group; the first run's rows stay in the table as history, and the app and T10 read only the latest run. A later run's model reply failed JSON parsing at one entry; the parser now salvages every valid entry and retries, with the failure position logged.
 
 ## 8. Limitations and assumptions
 
@@ -133,3 +135,4 @@ uniqueness (in-batch and against published data: `published_duplicate` vs `publi
 * "Approval" is a recorded decision in `de45_quarantine_approvals`; the 3 demo approvals are pre-seeded test approvals by a demo actor (safe-test mode), not a real reviewer identity.
 * Full-refreshing Bronze re-reads all landing files (files are immutable, so it is safe, but timestamps change).
 * The dashboard's two bar charts were not visually confirmed; tables and counters were.
+* AI fix triage groups by feed and rule family and is advisory; its suggestions were read for plausibility but not reviewed by a domain expert.

@@ -1,7 +1,7 @@
 # Databricks notebook source
 # MAGIC %md
 # MAGIC # 04 - Evidence-grounded AI incident explanation
-# MAGIC Evidence string from platform tables only -> ONE model call (cap 8 total) -> grounding check (every number must be in the evidence) -> `de45_incidents`. Falls back to a rule-based note if the model is unavailable (a downstream dependency, not a data issue).
+# MAGIC Evidence string from platform tables only -> ONE model call (shared cap in `contracts.yaml`) -> grounding check (every number must be in the evidence) -> `de45_incidents`. Falls back to a rule-based note if the model is unavailable (a downstream dependency, not a data issue).
 
 # COMMAND ----------
 

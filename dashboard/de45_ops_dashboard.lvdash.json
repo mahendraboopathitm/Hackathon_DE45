@@ -1047,7 +1047,7 @@
       "multilineTextboxSpec": {
        "lines": [
         "# \u26a1 GridGuard \u00b7 Anomalies & AI incident\n",
-        "Isolation Forest risk per region-day (small-sample demonstration) and the AI incident note \u2014 grounded in platform evidence, capped at 8 model calls.\n"
+        "Isolation Forest risk per region-day (small-sample demonstration) and the AI incident note \u2014 grounded in platform evidence, capped model calls (see ai_call_hard_cap).\n"
        ]
       }
      },

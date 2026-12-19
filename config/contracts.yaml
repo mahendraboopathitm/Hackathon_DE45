@@ -6,7 +6,7 @@ version: "1.0.0"
 policy:
   future_tolerance_minutes: 10     # timestamps beyond now + tolerance are impossible (clock skew / bad parse)
   tariff_usd_per_kwh: 0.15         # ASSUMPTION: flat tariff, used only to express business impact
-  ai_call_hard_cap: 8
+  ai_call_hard_cap: 16             # raised from 8 (owner-approved) to add AI fix triage; 8 of the original budget went on incident reports + diagnosis
   ai_model: "system.ai.claude-haiku-5-5"
   training_batches: ["B001", "B002"]   # ML baseline = known-good history
 

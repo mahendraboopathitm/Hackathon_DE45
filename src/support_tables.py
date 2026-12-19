@@ -38,6 +38,11 @@ DDL = {
   incident_summary STRING, root_cause STRING, recommended_next_action STRING, confidence STRING,
   evidence STRING, model STRING, grounded BOOLEAN, ungrounded_numbers ARRAY<STRING>
 ) USING DELTA COMMENT 'AI incident explanation + the exact evidence it was given'""",
+"de45_ai_fix_suggestions": """CREATE TABLE IF NOT EXISTS {t} (
+  suggestion_id STRING, run_id STRING, created_at TIMESTAMP, feed STRING, rule_name STRING, fields STRING,
+  open_records BIGINT, replayable_proposals BIGINT, action_class STRING, suggestion STRING, rationale STRING,
+  source STRING COMMENT 'AI_GROUNDED|RULE_BASED_FALLBACK', model STRING, evidence STRING
+) USING DELTA COMMENT 'ADVISORY AI triage of open quarantine groups. Never changes quarantine, approvals or Silver.'""",
 "de45_alerts": """CREATE TABLE IF NOT EXISTS {t} (
   alert_id STRING, run_id STRING, created_at TIMESTAMP, severity STRING, alert_type STRING,
   failure_class STRING, feed STRING, batch_id STRING, message STRING, acknowledged BOOLEAN

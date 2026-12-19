@@ -1,6 +1,6 @@
 # Databricks notebook source
 # MAGIC %md
-# MAGIC # Phase 9 - Self-audit T1..T9 (DE-045)
+# MAGIC # Phase 9 - Self-audit T1..T10 (DE-045)
 # MAGIC Every check queries the live platform tables and writes PASS/FAIL + evidence to `de45_test_results`.
 # MAGIC Run AFTER: batches B001-B003 loaded, fault batch B004 run through the job, replay applied, and one forced-failure job run
 # MAGIC (`force_fail_task=02b_violations_logger`). Nothing here is hard-coded to pass.
@@ -212,6 +212,37 @@ def t9():
                 f"  forced failure: job_run {f['job_run_id']} task {f['task']} failure_class={f['failure_class']}: {str(f['error_msg'])[:120]}\n"
                 f"  tasks that logged in that run: {[t['task'] for t in logged_after]}\n  job-run task states: {states}\n  AI calls made by the failed job run (run_id contains {f['job_run_id']}): {ai_after}")
 check("T9", "chain discipline (forced failure stops downstream)", t9)
+
+# COMMAND ----------
+# T10 - AI fix triage: model-written, grounded, closed action list, advisory only (writes nothing but its own table)
+
+def t10():
+    import re
+    import ai_triage
+    rows = sql(f"""SELECT * FROM {q('de45_ai_fix_suggestions')}
+                   WHERE run_id = (SELECT run_id FROM {q('de45_ai_fix_suggestions')} ORDER BY created_at DESC LIMIT 1)""")
+    if not rows:
+        return False, "  no AI triage run stored"
+    ai = [r for r in rows if r["source"] == "AI_GROUNDED"]
+    ev = ai_reporter.numbers_in(rows[0]["evidence"])
+    ungrounded = sorted({n for r in ai for n in ai_reporter.numbers_in(f"{r['suggestion']} {r['rationale']}")} - ev)
+    bad_action = [r["rule_name"] for r in rows if r["action_class"] not in ai_triage.ACTIONS]
+    bad_replay = [r["rule_name"] for r in rows if r["action_class"] == "REVIEW_REPLAY_PROPOSAL" and not r["replayable_proposals"]]
+    pend_rp = sql(f"SELECT count(*) n FROM {q('de45_quarantine_approvals')} WHERE replayable AND status = 'PENDING'")[0]["n"]
+    shown_rp = sum(r["replayable_proposals"] for r in rows)
+    open_q = sql(f"SELECT count(*) n FROM {q('de45_quarantine')} WHERE status='OPEN'")[0]["n"]
+    covered = sum(r["open_records"] for r in rows)
+    src = open(os.path.abspath("../src/ai_triage.py"), encoding="utf-8").read()
+    writes = sorted(set(re.findall(r"(?:INSERT INTO|UPDATE|DELETE FROM|MERGE INTO)\s*\{fq\('([a-z0-9_]+)'\)\}", src)))
+    calls = sql(f"SELECT count(*) n FROM {q('de45_ai_call_log')}")[0]["n"]
+    cap = CONTRACTS["policy"]["ai_call_hard_cap"]
+    ok = (len(ai) > 0 and not ungrounded and not bad_action and not bad_replay and shown_rp == pend_rp and covered == open_q
+          and writes == ["de45_ai_fix_suggestions"] and calls <= cap)
+    return ok, (f"  latest triage run: {len(rows)} groups, {len(ai)} model-written (AI_GROUNDED), {len(rows) - len(ai)} rule-based fallback\n"
+                f"  ungrounded numbers in model text: {ungrounded}; actions outside the closed list: {bad_action}; replay advice with no proposal: {bad_replay}\n"
+                f"  replayable proposals shown {shown_rp} == pending replayable in approvals {pend_rp}; records covered {covered} == open quarantine {open_q}\n"
+                f"  tables written by ai_triage.py: {writes} (advisory: never quarantine, approvals or Silver); model calls used {calls} of {cap}")
+check("T10", "AI fix triage (grounded, closed actions, advisory only)", t10)
 
 # COMMAND ----------
 

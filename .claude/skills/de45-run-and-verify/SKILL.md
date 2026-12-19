@@ -1,6 +1,6 @@
 ---
 name: de45-run-and-verify
-description: How to deploy, run, and verify the DE-045 project on Databricks (CLI, job, pipeline update, fault batch, replay, T1-T9 audit) and how to debug the usual failures. Use when asked to run, demo, test or troubleshoot the pipeline.
+description: How to deploy, run, and verify the DE-045 project on Databricks (CLI, job, pipeline update, fault batch, replay, T1-T10 audit) and how to debug the usual failures. Use when asked to run, demo, test or troubleshoot the pipeline.
 ---
 
 # Run and verify (Databricks CLI, Windows PowerShell)

@@ -51,7 +51,8 @@ job = {"name": po.JOB_NAME, "max_concurrent_runs": 1, "parameters": [{"name": "f
        "tasks": [task("02_run_pipeline_update", "02_run_pipeline_update", None, {"pipeline_id": pid}),
                  task("02b_violations_logger", "02b_violations_logger", "02_run_pipeline_update"),
                  task("03_ml_anomaly_scoring", "03_ml_anomaly_scoring", "02b_violations_logger"),
-                 task("04_ai_incident_report", "04_ai_incident_report", "03_ml_anomaly_scoring")]}
+                 task("04_ai_incident_report", "04_ai_incident_report", "03_ml_anomaly_scoring"),
+                 task("04b_ai_fix_triage", "04b_ai_fix_triage", "04_ai_incident_report")]}
 jid = po.find_job_id(w)
 if jid:
     w.api_client.do("POST", "/api/2.1/jobs/reset", body={"job_id": jid, "new_settings": job})

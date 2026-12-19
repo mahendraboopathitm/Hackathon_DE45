@@ -25,9 +25,9 @@ the 4th (pending) is not in Silver; nothing deleted (103 quarantine rows remain)
 
 **4:00-4:40 - ML and AI.** Anomaly table: EAST ranks #1 (risk 0.584 vs 0.538). Say: the naive baseline also ranks it #1 - we report that
 instead of over-claiming. AI incident: read the summary, then show the evidence string next to it; every number is in the evidence
-(T6). Note the cap: 8 calls, all used.
+(T6). Note the cap: 16 calls in total. Then open the app's Exception Queue: the AI triage panel (advisory; the human still approves).
 
-**4:40-5:00 - Proof.** Show `de45_test_results`: **T1-T9 all PASS**, including re-trigger idempotency and the forced-failure run where
+**4:40-5:00 - Proof.** Show `de45_test_results`: **all audit tests PASS**, including re-trigger idempotency and the forced-failure run where
 tasks 03 and 04 show UPSTREAM_FAILED. Close: "Contracts are code, bad data never reaches consumers, and every decision is auditable."
 
 ## Things not to claim
