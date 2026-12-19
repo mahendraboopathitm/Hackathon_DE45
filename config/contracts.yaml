@@ -1,0 +1,74 @@
+# Single source of truth for BOTH feeds (producer <-> consumer expectations).
+# pipelines/de45_contract_pipeline.sql is GENERATED from this file by
+# src/pipeline_generator.py  (config drives code, never the reverse).
+version: "1.0.0"
+
+policy:
+  future_tolerance_minutes: 10     # timestamps beyond now + tolerance are impossible (clock skew / bad parse)
+  tariff_usd_per_kwh: 0.15         # ASSUMPTION: flat tariff, used only to express business impact
+  ai_call_hard_cap: 8
+  ai_model: "system.ai.claude-haiku-5-5"
+  training_batches: ["B001", "B002"]   # ML baseline = known-good history
+
+feeds:
+  FEED-A:
+    key: meter
+    name: smart_meter_readings
+    producer: "AMI head-end system (CSV drop)"
+    consumers: ["Network Operations", "Revenue Assurance", "Demand Forecasting"]
+    format: csv
+    landing_dir: feed_a_meter
+    file_glob: "*.csv"
+    timestamp_field: reading_ts
+    ts_format: "yyyy-MM-dd HH:mm:ss"
+    business_key: [meter_id, reading_ts]
+    schema:                          # column -> logical type
+      meter_id: string
+      reading_ts: timestamp
+      kwh: double
+      voltage: double
+      region: string
+    not_null: [meter_id, reading_ts, kwh, voltage, region]
+    unique_key: [meter_id, reading_ts]
+    range_rules:
+      kwh:     {min: 0,   max: 100}
+      voltage: {min: 200, max: 260}
+    allowed_values:
+      region: [NORTH, SOUTH, EAST, WEST, CENTRAL]
+    patterns:
+      meter_id: '^MTR-[0-9]{5}$'
+    freshness_max_lag_hours: 6       # file must land within 6h of the end of its business day
+    min_rows_per_batch: 580
+    max_rows_per_batch: 620
+    replayable_fields: [region]      # fields a reviewer may repair from trusted master data
+
+  FEED-B:
+    key: outage
+    name: grid_outage_events
+    producer: "Outage management system (JSON events)"
+    consumers: ["Network Operations", "Regulatory Reporting", "Customer Care"]
+    format: json
+    landing_dir: feed_b_outage
+    file_glob: "*.json"
+    timestamp_field: start_ts
+    ts_format: "yyyy-MM-dd HH:mm:ss"
+    business_key: [event_id]
+    schema:
+      event_id: string
+      region: string
+      start_ts: timestamp
+      duration_min: bigint
+      cause: string
+    not_null: [event_id, region, start_ts, duration_min, cause]
+    unique_key: [event_id]
+    range_rules:
+      duration_min: {min: 5, max: 400}
+    allowed_values:
+      region: [NORTH, SOUTH, EAST, WEST, CENTRAL]
+      cause: [STORM, EQUIPMENT_FAILURE, VEGETATION, PLANNED_MAINTENANCE, OVERLOAD]
+    patterns:
+      event_id: '^EVT-[0-9]{8}-[0-9]{4}$'
+    freshness_max_lag_hours: 6
+    min_rows_per_batch: 55
+    max_rows_per_batch: 70
+    replayable_fields: []

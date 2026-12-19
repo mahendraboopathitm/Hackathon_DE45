@@ -1,0 +1,10 @@
+command: ["streamlit", "run", "app.py", "--server.headless", "true"]
+env:
+  - name: DE45_WAREHOUSE_ID
+    value: "149abf649b253355"
+  - name: DE45_CATALOG
+    value: "mahendra_m"
+  - name: DE45_SCHEMA
+    value: "utilities_data_contracts"
+  - name: DE45_PIPELINE_ID
+    value: "11a497e5-1b43-40a0-b218-b13660dcfff8"

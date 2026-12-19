@@ -1,0 +1,1228 @@
+{
+ "datasets": [
+  {
+   "name": "kpi",
+   "displayName": "KPIs",
+   "queryLines": [
+    "SELECT\n  (SELECT count(*) FROM mahendra_m.utilities_data_contracts.de45_bronze_meter) + (SELECT count(*) FROM mahendra_m.utilities_data_contracts.de45_bronze_outage) AS source_rows,\n  (SELECT count(*) FROM mahendra_m.utilities_data_contracts.de45_silver_meter) + (SELECT count(*) FROM mahendra_m.utilities_data_contracts.de45_silver_outage) AS published_rows,\n  (SELECT count(*) FROM mahendra_m.utilities_data_contracts.de45_quarantine WHERE status='OPEN') AS open_quarantine,\n  (SELECT count(*) FROM mahendra_m.utilities_data_contracts.de45_quarantine WHERE status='RESOLVED') AS resolved_quarantine,\n  (SELECT count(*) FROM mahendra_m.utilities_data_contracts.de45_gold_recon WHERE recon_status <> 'BALANCED') AS unbalanced_batches,\n  (SELECT count(*) FROM mahendra_m.utilities_data_contracts.de45_quarantine_approvals WHERE status='PENDING') AS pending_approvals"
+   ]
+  },
+  {
+   "name": "ledger",
+   "displayName": "Contract ledger",
+   "queryLines": [
+    "SELECT concat(batch_id, ' ', replace(feed,'FEED-','')) AS batch_feed, kind, n AS row_count FROM (\n  SELECT feed, batch_id, 'published' AS kind, published_clean_rows AS n FROM mahendra_m.utilities_data_contracts.de45_gold_recon\n  UNION ALL SELECT feed, batch_id, 'quarantined', quarantined_rows - replayed_rows FROM mahendra_m.utilities_data_contracts.de45_gold_recon\n  UNION ALL SELECT feed, batch_id, 'replayed', replayed_rows FROM mahendra_m.utilities_data_contracts.de45_gold_recon) ORDER BY batch_id, feed, kind"
+   ]
+  },
+  {
+   "name": "recon",
+   "displayName": "Row conservation per batch",
+   "queryLines": [
+    "SELECT feed, batch_id, source_rows, published_clean_rows, quarantined_rows, replayed_rows,\n  unaccounted_rows, recon_status, row_band_status, freshness_status FROM mahendra_m.utilities_data_contracts.de45_gold_recon ORDER BY batch_id, feed"
+   ]
+  },
+  {
+   "name": "runs",
+   "displayName": "Task run log",
+   "queryLines": [
+    "SELECT date_format(started_at,'MM-dd HH:mm:ss') AS started, task, status, failure_class,\n  rows_in, rows_pass, rows_quarantined, round(duration_s,1) AS duration_s, substr(error_msg,1,120) AS error\n  FROM mahendra_m.utilities_data_contracts.de45_pipeline_runs ORDER BY started_at DESC LIMIT 25"
+   ]
+  },
+  {
+   "name": "viol",
+   "displayName": "Violations by rule",
+   "queryLines": [
+    "SELECT batch_id, feed, rule_name, field, severity, sum(record_count) AS records\n  FROM mahendra_m.utilities_data_contracts.de45_violations GROUP BY ALL ORDER BY batch_id DESC, records DESC"
+   ]
+  },
+  {
+   "name": "viol_rule",
+   "displayName": "Violated records by rule (ERROR)",
+   "queryLines": [
+    "SELECT rule_name, sum(record_count) AS records FROM mahendra_m.utilities_data_contracts.de45_violations\n  WHERE severity='ERROR' GROUP BY rule_name ORDER BY records DESC"
+   ]
+  },
+  {
+   "name": "quar",
+   "displayName": "Open exceptions",
+   "queryLines": [
+    "SELECT q.feed, q.batch_id, q.source_file_name, q.violation_reason, q.status, a.status AS approval_status,\n  get_json_object(a.proposed_fix,'$.action') AS proposed_action FROM mahendra_m.utilities_data_contracts.de45_quarantine q\n  LEFT JOIN mahendra_m.utilities_data_contracts.de45_quarantine_approvals a USING (bronze_row_id) ORDER BY (q.status='OPEN') DESC, q.batch_id DESC LIMIT 100"
+   ]
+  },
+  {
+   "name": "impact",
+   "displayName": "Business impact by region-day",
+   "queryLines": [
+    "SELECT ops_date, region, reading_count, received_readings, quarantined_readings,\n  round(total_kwh,1) AS published_kwh, data_quality_status FROM mahendra_m.utilities_data_contracts.de45_gold_daily_ops ORDER BY ops_date DESC, region"
+   ]
+  },
+  {
+   "name": "revenue",
+   "displayName": "Revenue at risk (assumed tariff)",
+   "queryLines": [
+    "SELECT batch_id, count(*) AS readings_rejected,\n  round(0.15 * sum(CASE WHEN try_cast(get_json_object(payload,'$.kwh') AS DOUBLE) BETWEEN 0 AND 100\n        THEN try_cast(get_json_object(payload,'$.kwh') AS DOUBLE) ELSE 0 END), 2) AS est_revenue_at_risk_usd\n  FROM mahendra_m.utilities_data_contracts.de45_quarantine WHERE feed='FEED-A' AND status='OPEN' GROUP BY batch_id ORDER BY batch_id"
+   ]
+  },
+  {
+   "name": "anom",
+   "displayName": "Anomaly risk",
+   "queryLines": [
+    "SELECT ops_date, region, risk_rank, risk_score, top_feature, model_version\n  FROM mahendra_m.utilities_data_contracts.de45_anomaly_scores ORDER BY risk_score DESC LIMIT 10"
+   ]
+  },
+  {
+   "name": "inc",
+   "displayName": "Latest AI incident",
+   "queryLines": [
+    "SELECT date_format(created_at,'MM-dd HH:mm') AS created, source, confidence, incident_summary,\n  root_cause, recommended_next_action FROM mahendra_m.utilities_data_contracts.de45_incidents ORDER BY created_at DESC LIMIT 1"
+   ]
+  }
+ ],
+ "pages": [
+  {
+   "name": "health",
+   "displayName": "1 Pipeline & DQ health",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layout": [
+    {
+     "widget": {
+      "name": "hdr_health",
+      "multilineTextboxSpec": {
+       "lines": [
+        "# \u26a1 GridGuard \u00b7 Contract Control Room\n",
+        "**Pipeline & data-quality health** \u2014 every source row has exactly one fate: *published*, *quarantined* or *replayed*. A batch is sealed only if it balances, stays within its volume band and arrives on time.\n"
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 6,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k1",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "source_rows",
+           "expression": "`source_rows`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "source_rows",
+         "displayName": "source_rows"
+        }
+       },
+       "frame": {
+        "title": "Source rows (bronze)",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 3,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k2",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "published_rows",
+           "expression": "`published_rows`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "published_rows",
+         "displayName": "published_rows"
+        }
+       },
+       "frame": {
+        "title": "Published (silver)",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 2,
+      "y": 3,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k3",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "open_quarantine",
+           "expression": "`open_quarantine`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "open_quarantine",
+         "displayName": "open_quarantine"
+        }
+       },
+       "frame": {
+        "title": "Open quarantine",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 4,
+      "y": 3,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k4",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "resolved_quarantine",
+           "expression": "`resolved_quarantine`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "resolved_quarantine",
+         "displayName": "resolved_quarantine"
+        }
+       },
+       "frame": {
+        "title": "Resolved (replayed)",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 6,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k5",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "unbalanced_batches",
+           "expression": "`unbalanced_batches`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "unbalanced_batches",
+         "displayName": "unbalanced_batches"
+        }
+       },
+       "frame": {
+        "title": "Batches not balanced",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 2,
+      "y": 6,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "k6",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "kpi",
+         "fields": [
+          {
+           "name": "pending_approvals",
+           "expression": "`pending_approvals`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "counter",
+       "encodings": {
+        "value": {
+         "fieldName": "pending_approvals",
+         "displayName": "pending_approvals"
+        }
+       },
+       "frame": {
+        "title": "Pending approvals",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 4,
+      "y": 6,
+      "width": 2,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "t_recon",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "recon",
+         "fields": [
+          {
+           "name": "feed",
+           "expression": "`feed`"
+          },
+          {
+           "name": "batch_id",
+           "expression": "`batch_id`"
+          },
+          {
+           "name": "source_rows",
+           "expression": "`source_rows`"
+          },
+          {
+           "name": "published_clean_rows",
+           "expression": "`published_clean_rows`"
+          },
+          {
+           "name": "quarantined_rows",
+           "expression": "`quarantined_rows`"
+          },
+          {
+           "name": "replayed_rows",
+           "expression": "`replayed_rows`"
+          },
+          {
+           "name": "unaccounted_rows",
+           "expression": "`unaccounted_rows`"
+          },
+          {
+           "name": "recon_status",
+           "expression": "`recon_status`"
+          },
+          {
+           "name": "row_band_status",
+           "expression": "`row_band_status`"
+          },
+          {
+           "name": "freshness_status",
+           "expression": "`freshness_status`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "feed",
+          "displayName": "feed"
+         },
+         {
+          "fieldName": "batch_id",
+          "displayName": "batch_id"
+         },
+         {
+          "fieldName": "source_rows",
+          "displayName": "source_rows"
+         },
+         {
+          "fieldName": "published_clean_rows",
+          "displayName": "published_clean_rows"
+         },
+         {
+          "fieldName": "quarantined_rows",
+          "displayName": "quarantined_rows"
+         },
+         {
+          "fieldName": "replayed_rows",
+          "displayName": "replayed_rows"
+         },
+         {
+          "fieldName": "unaccounted_rows",
+          "displayName": "unaccounted_rows"
+         },
+         {
+          "fieldName": "recon_status",
+          "displayName": "recon_status"
+         },
+         {
+          "fieldName": "row_band_status",
+          "displayName": "row_band_status"
+         },
+         {
+          "fieldName": "freshness_status",
+          "displayName": "freshness_status"
+         }
+        ]
+       },
+       "frame": {
+        "title": "Row conservation: source = published + quarantined",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 16,
+      "width": 6,
+      "height": 7
+     }
+    },
+    {
+     "widget": {
+      "name": "t_runs",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "runs",
+         "fields": [
+          {
+           "name": "started",
+           "expression": "`started`"
+          },
+          {
+           "name": "task",
+           "expression": "`task`"
+          },
+          {
+           "name": "status",
+           "expression": "`status`"
+          },
+          {
+           "name": "failure_class",
+           "expression": "`failure_class`"
+          },
+          {
+           "name": "rows_in",
+           "expression": "`rows_in`"
+          },
+          {
+           "name": "rows_pass",
+           "expression": "`rows_pass`"
+          },
+          {
+           "name": "rows_quarantined",
+           "expression": "`rows_quarantined`"
+          },
+          {
+           "name": "duration_s",
+           "expression": "`duration_s`"
+          },
+          {
+           "name": "error",
+           "expression": "`error`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "started",
+          "displayName": "started"
+         },
+         {
+          "fieldName": "task",
+          "displayName": "task"
+         },
+         {
+          "fieldName": "status",
+          "displayName": "status"
+         },
+         {
+          "fieldName": "failure_class",
+          "displayName": "failure_class"
+         },
+         {
+          "fieldName": "rows_in",
+          "displayName": "rows_in"
+         },
+         {
+          "fieldName": "rows_pass",
+          "displayName": "rows_pass"
+         },
+         {
+          "fieldName": "rows_quarantined",
+          "displayName": "rows_quarantined"
+         },
+         {
+          "fieldName": "duration_s",
+          "displayName": "duration_s"
+         },
+         {
+          "fieldName": "error",
+          "displayName": "error"
+         }
+        ]
+       },
+       "frame": {
+        "title": "Structured run log",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 23,
+      "width": 6,
+      "height": 8
+     }
+    },
+    {
+     "widget": {
+      "name": "ledger_chart",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "ledger",
+         "fields": [
+          {
+           "name": "batch_feed",
+           "expression": "`batch_feed`"
+          },
+          {
+           "name": "kind",
+           "expression": "`kind`"
+          },
+          {
+           "name": "sum(row_count)",
+           "expression": "SUM(`row_count`)"
+          }
+         ],
+         "disaggregated": false
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "batch_feed",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "batch / feed"
+        },
+        "y": {
+         "fieldName": "sum(row_count)",
+         "scale": {
+          "type": "quantitative"
+         },
+         "displayName": "rows"
+        },
+        "color": {
+         "fieldName": "kind",
+         "scale": {
+          "type": "categorical",
+          "mappings": [
+           {
+            "value": "published",
+            "color": "#2DD4BF"
+           },
+           {
+            "value": "quarantined",
+            "color": "#F43F5E"
+           },
+           {
+            "value": "replayed",
+            "color": "#A78BFA"
+           }
+          ]
+         },
+         "displayName": "fate"
+        }
+       },
+       "frame": {
+        "title": "Contract ledger: published vs quarantined vs replayed, per batch and feed",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 9,
+      "width": 6,
+      "height": 7
+     }
+    }
+   ]
+  },
+  {
+   "name": "affected",
+   "displayName": "2 Affected records & impact",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layout": [
+    {
+     "widget": {
+      "name": "hdr_affected",
+      "multilineTextboxSpec": {
+       "lines": [
+        "# \u26a1 GridGuard \u00b7 Affected records & business impact\n",
+        "What the contracts rejected, why, and what it means for consumers. Revenue at risk uses an **assumed** tariff (0.15 USD/kWh) and counts only in-range rejected readings.\n"
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 6,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "b_rules",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "viol_rule",
+         "fields": [
+          {
+           "name": "rule_name",
+           "expression": "`rule_name`"
+          },
+          {
+           "name": "records",
+           "expression": "`records`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "rule_name",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "rule_name"
+        },
+        "y": {
+         "fieldName": "records",
+         "scale": {
+          "type": "quantitative"
+         },
+         "displayName": "records"
+        }
+       },
+       "frame": {
+        "title": "Rejected records by rule",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 3,
+      "width": 3,
+      "height": 7
+     }
+    },
+    {
+     "widget": {
+      "name": "b_rev",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "revenue",
+         "fields": [
+          {
+           "name": "batch_id",
+           "expression": "`batch_id`"
+          },
+          {
+           "name": "est_revenue_at_risk_usd",
+           "expression": "`est_revenue_at_risk_usd`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 3,
+       "widgetType": "bar",
+       "encodings": {
+        "x": {
+         "fieldName": "batch_id",
+         "scale": {
+          "type": "categorical"
+         },
+         "displayName": "batch_id"
+        },
+        "y": {
+         "fieldName": "est_revenue_at_risk_usd",
+         "scale": {
+          "type": "quantitative"
+         },
+         "displayName": "est_revenue_at_risk_usd"
+        }
+       },
+       "frame": {
+        "title": "Revenue at risk, USD (assumed tariff 0.15/kWh)",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 3,
+      "y": 3,
+      "width": 3,
+      "height": 7
+     }
+    },
+    {
+     "widget": {
+      "name": "t_viol",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "viol",
+         "fields": [
+          {
+           "name": "batch_id",
+           "expression": "`batch_id`"
+          },
+          {
+           "name": "feed",
+           "expression": "`feed`"
+          },
+          {
+           "name": "rule_name",
+           "expression": "`rule_name`"
+          },
+          {
+           "name": "field",
+           "expression": "`field`"
+          },
+          {
+           "name": "severity",
+           "expression": "`severity`"
+          },
+          {
+           "name": "records",
+           "expression": "`records`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "batch_id",
+          "displayName": "batch_id"
+         },
+         {
+          "fieldName": "feed",
+          "displayName": "feed"
+         },
+         {
+          "fieldName": "rule_name",
+          "displayName": "rule_name"
+         },
+         {
+          "fieldName": "field",
+          "displayName": "field"
+         },
+         {
+          "fieldName": "severity",
+          "displayName": "severity"
+         },
+         {
+          "fieldName": "records",
+          "displayName": "records"
+         }
+        ]
+       },
+       "frame": {
+        "title": "Violations (record, file and batch level)",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 10,
+      "width": 6,
+      "height": 8
+     }
+    },
+    {
+     "widget": {
+      "name": "t_quar",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "quar",
+         "fields": [
+          {
+           "name": "feed",
+           "expression": "`feed`"
+          },
+          {
+           "name": "batch_id",
+           "expression": "`batch_id`"
+          },
+          {
+           "name": "source_file_name",
+           "expression": "`source_file_name`"
+          },
+          {
+           "name": "violation_reason",
+           "expression": "`violation_reason`"
+          },
+          {
+           "name": "status",
+           "expression": "`status`"
+          },
+          {
+           "name": "approval_status",
+           "expression": "`approval_status`"
+          },
+          {
+           "name": "proposed_action",
+           "expression": "`proposed_action`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "feed",
+          "displayName": "feed"
+         },
+         {
+          "fieldName": "batch_id",
+          "displayName": "batch_id"
+         },
+         {
+          "fieldName": "source_file_name",
+          "displayName": "source_file_name"
+         },
+         {
+          "fieldName": "violation_reason",
+          "displayName": "violation_reason"
+         },
+         {
+          "fieldName": "status",
+          "displayName": "status"
+         },
+         {
+          "fieldName": "approval_status",
+          "displayName": "approval_status"
+         },
+         {
+          "fieldName": "proposed_action",
+          "displayName": "proposed_action"
+         }
+        ]
+       },
+       "frame": {
+        "title": "Exception queue (approve safely in the Ops app)",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 18,
+      "width": 6,
+      "height": 8
+     }
+    },
+    {
+     "widget": {
+      "name": "t_imp",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "impact",
+         "fields": [
+          {
+           "name": "ops_date",
+           "expression": "`ops_date`"
+          },
+          {
+           "name": "region",
+           "expression": "`region`"
+          },
+          {
+           "name": "reading_count",
+           "expression": "`reading_count`"
+          },
+          {
+           "name": "received_readings",
+           "expression": "`received_readings`"
+          },
+          {
+           "name": "quarantined_readings",
+           "expression": "`quarantined_readings`"
+          },
+          {
+           "name": "published_kwh",
+           "expression": "`published_kwh`"
+          },
+          {
+           "name": "data_quality_status",
+           "expression": "`data_quality_status`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "ops_date",
+          "displayName": "ops_date"
+         },
+         {
+          "fieldName": "region",
+          "displayName": "region"
+         },
+         {
+          "fieldName": "reading_count",
+          "displayName": "reading_count"
+         },
+         {
+          "fieldName": "received_readings",
+          "displayName": "received_readings"
+         },
+         {
+          "fieldName": "quarantined_readings",
+          "displayName": "quarantined_readings"
+         },
+         {
+          "fieldName": "published_kwh",
+          "displayName": "published_kwh"
+         },
+         {
+          "fieldName": "data_quality_status",
+          "displayName": "data_quality_status"
+         }
+        ]
+       },
+       "frame": {
+        "title": "Consumer impact: region-day quality status",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 26,
+      "width": 6,
+      "height": 8
+     }
+    }
+   ]
+  },
+  {
+   "name": "ai",
+   "displayName": "3 Anomalies & AI incident",
+   "pageType": "PAGE_TYPE_CANVAS",
+   "layout": [
+    {
+     "widget": {
+      "name": "hdr_ai",
+      "multilineTextboxSpec": {
+       "lines": [
+        "# \u26a1 GridGuard \u00b7 Anomalies & AI incident\n",
+        "Isolation Forest risk per region-day (small-sample demonstration) and the AI incident note \u2014 grounded in platform evidence, capped at 8 model calls.\n"
+       ]
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 0,
+      "width": 6,
+      "height": 3
+     }
+    },
+    {
+     "widget": {
+      "name": "t_anom",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "anom",
+         "fields": [
+          {
+           "name": "ops_date",
+           "expression": "`ops_date`"
+          },
+          {
+           "name": "region",
+           "expression": "`region`"
+          },
+          {
+           "name": "risk_rank",
+           "expression": "`risk_rank`"
+          },
+          {
+           "name": "risk_score",
+           "expression": "`risk_score`"
+          },
+          {
+           "name": "top_feature",
+           "expression": "`top_feature`"
+          },
+          {
+           "name": "model_version",
+           "expression": "`model_version`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "ops_date",
+          "displayName": "ops_date"
+         },
+         {
+          "fieldName": "region",
+          "displayName": "region"
+         },
+         {
+          "fieldName": "risk_rank",
+          "displayName": "risk_rank"
+         },
+         {
+          "fieldName": "risk_score",
+          "displayName": "risk_score"
+         },
+         {
+          "fieldName": "top_feature",
+          "displayName": "top_feature"
+         },
+         {
+          "fieldName": "model_version",
+          "displayName": "model_version"
+         }
+        ]
+       },
+       "frame": {
+        "title": "Isolation Forest risk ranking",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 3,
+      "width": 6,
+      "height": 7
+     }
+    },
+    {
+     "widget": {
+      "name": "t_inc",
+      "queries": [
+       {
+        "name": "main_query",
+        "query": {
+         "datasetName": "inc",
+         "fields": [
+          {
+           "name": "created",
+           "expression": "`created`"
+          },
+          {
+           "name": "source",
+           "expression": "`source`"
+          },
+          {
+           "name": "confidence",
+           "expression": "`confidence`"
+          },
+          {
+           "name": "incident_summary",
+           "expression": "`incident_summary`"
+          },
+          {
+           "name": "root_cause",
+           "expression": "`root_cause`"
+          },
+          {
+           "name": "recommended_next_action",
+           "expression": "`recommended_next_action`"
+          }
+         ],
+         "disaggregated": true
+        }
+       }
+      ],
+      "spec": {
+       "version": 2,
+       "widgetType": "table",
+       "encodings": {
+        "columns": [
+         {
+          "fieldName": "created",
+          "displayName": "created"
+         },
+         {
+          "fieldName": "source",
+          "displayName": "source"
+         },
+         {
+          "fieldName": "confidence",
+          "displayName": "confidence"
+         },
+         {
+          "fieldName": "incident_summary",
+          "displayName": "incident_summary"
+         },
+         {
+          "fieldName": "root_cause",
+          "displayName": "root_cause"
+         },
+         {
+          "fieldName": "recommended_next_action",
+          "displayName": "recommended_next_action"
+         }
+        ]
+       },
+       "frame": {
+        "title": "Latest AI incident (grounded in platform evidence)",
+        "showTitle": true
+       }
+      }
+     },
+     "position": {
+      "x": 0,
+      "y": 10,
+      "width": 6,
+      "height": 9
+     }
+    }
+   ]
+  }
+ ]
+}
